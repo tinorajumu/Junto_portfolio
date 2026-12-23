@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap');
+/* フォントは index.html の <link> で読み込む（CSSの@importだと表示が止まるため） */
 
 @tailwind base;
 @tailwind components;
@@ -244,4 +244,27 @@ body {
     rgba(195, 39, 43, 0.06);
   mix-blend-mode: screen;
   animation: glitch-flash 0.42s steps(2, end);
+}
+
+/* ---- イースターエッグ（Shift + D S K R） ---- */
+.dskr-mode body,
+.dskr-mode body * {
+  font-family: 'Courier New', ui-monospace, monospace !important;
+}
+.dskr-mode canvas:not(.dskr-rain) {
+  filter: grayscale(1) sepia(1) hue-rotate(95deg) saturate(2.2) contrast(1.15);
+}
+.dskr-mode img {
+  image-rendering: pixelated;
+}
+@keyframes egg-fish-swim {
+  from { transform: translateX(-12vw) translateY(0) scaleX(-1); }
+  50% { transform: translateX(50vw) translateY(-18px) scaleX(-1); }
+  to { transform: translateX(112vw) translateY(10px) scaleX(-1); }
+}
+.egg-fish {
+  left: 0;
+  animation-name: egg-fish-swim;
+  animation-timing-function: ease-in-out;
+  animation-fill-mode: both;
 }

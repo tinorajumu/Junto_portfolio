@@ -46,6 +46,17 @@ export const timeline: TimelineEra[] = [
     energy: 20,
   },
   {
+    id: 'abroad',
+    year: { ja: '2024.8 〜 2025.8', en: 'Aug 2024 – Aug 2025' },
+    title: { ja: 'アーカンソー留学', en: 'A Year in Arkansas' },
+    description: {
+      ja: 'アメリカ・アーカンソー州の大学の英語プログラム（IELP）に1年間留学。クラスの日本人は私ひとりで、授業も生活も英語だけの1年でした。写真はScene 4にあります。',
+      en: 'A year in the English program (IELP) of a university in Arkansas, USA. I was the only Japanese student in my class — English-only, in lessons and in life. Photos are in Scene 4.',
+    },
+    // 0 = ファクトリーの解放条件には入れない（すでに年表を全部流した人のFactoryが、また閉じないように）。
+    energy: 0,
+  },
+  {
     id: 'utsushiyo',
     year: { ja: '開発', en: 'Development' },
     title: { ja: '配信ソフトウェア『UTSUSHIYO』', en: 'Streaming Software "UTSUSHIYO"' },
@@ -64,5 +75,15 @@ export const timeline: TimelineEra[] = [
       en: 'Builds AI-powered software while producing and developing the AI VTuber "Shirakawa Rei," combining FBX/VRM character control with local voice response.',
     },
     energy: 25,
+  },
+  {
+    id: 'pixelbloom',
+    year: { ja: '運営', en: 'Management' },
+    title: { ja: 'Pixel Bloom運営', en: 'Running Pixel Bloom' },
+    description: {
+      ja: 'VTuberグループ「Pixel Bloom」の運営。配信・イベント出展・ホームページ・Discordの運営を、AIアシスタント「パビィ」と一緒に回しています。肩書は「PixelBloom運営」。',
+      en: 'Running the VTuber group "Pixel Bloom" — streams, event booths, the website and Discord — together with our AI assistant "Pabii". My title: Pixel Bloom Management Team.',
+    },
+    energy: 0,
   },
 ]

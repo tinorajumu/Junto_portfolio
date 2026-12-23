@@ -10,6 +10,7 @@ export const hobby = {
 // 表示内容はここを編集するだけで反映されます。
 export const profileJa = {
   name: 'Junto Murai',
+  role: 'PixelBloom運営',
   nameJa: '村井 洵仁',
   affiliation: 'Digital Hollywood University / DSKR Circle',
   tagline: '配信UIも、3Dも、水槽も、自分で作る。',
@@ -26,11 +27,11 @@ export const profileJa = {
     { label: 'Biology Research', detail: 'ドジョウ研究（千葉大学 奨励賞） / 外来種問題・判別式の構築' },
     { label: 'Frontend Engineering', detail: 'React / TypeScript / Three.js / GSAP' },
   ],
-  links: [{ label: 'GitHub', url: 'https://github.com/tinorajumu' }],
 }
 
 export const profileEn = {
   name: 'Junto Murai',
+  role: 'Pixel Bloom Management Team',
   nameJa: '村井 洵仁',
   affiliation: 'Digital Hollywood University / DSKR Circle',
   tagline: 'Streaming UI, 3D, aquariums — I build it all myself.',
@@ -47,5 +48,4 @@ export const profileEn = {
     { label: 'Biology Research', detail: 'Loach research (Chiba University merit award) / invasive species discriminant modeling' },
     { label: 'Frontend Engineering', detail: 'React / TypeScript / Three.js / GSAP' },
   ],
-  links: [{ label: 'GitHub', url: 'https://github.com/tinorajumu' }],
 }

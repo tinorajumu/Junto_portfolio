@@ -13,6 +13,12 @@ export function loadFBX(url: string): Promise<THREE.Group> {
   })
 }
 
+export function loadGLB(url: string): Promise<THREE.Group> {
+  return new Promise((resolve, reject) => {
+    gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, reject)
+  })
+}
+
 export function loadVRM(url: string): Promise<VRM> {
   return new Promise((resolve, reject) => {
     gltfLoader.load(

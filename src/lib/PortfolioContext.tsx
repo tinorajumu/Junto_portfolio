@@ -5,6 +5,21 @@ import { timeline } from '../data/timeline'
 
 const TOTAL_ENERGY = timeline.reduce((sum, era) => sum + era.energy, 0)
 
+// 感想(コメント)は訪問者それぞれのブラウザにだけ入っている。この印が違う人の分は、最初に1回だけ空にする。
+// 次に初期化したくなったら、日付を新しくする。
+const FEEDBACK_RESET_EPOCH = '2026-12-23'
+function resetFeedbackOnce() {
+  try {
+    if (window.localStorage.getItem('portfolio.feedbackResetEpoch') !== FEEDBACK_RESET_EPOCH) {
+      window.localStorage.removeItem('portfolio.feedbackLog')
+      window.localStorage.setItem('portfolio.feedbackResetEpoch', FEEDBACK_RESET_EPOCH)
+    }
+  } catch {
+    // localStorageが使えない環境では何もしない
+  }
+}
+resetFeedbackOnce()
+
 interface PortfolioState {
   activeScene: SceneId
   setActiveScene: (scene: SceneId) => void
@@ -13,6 +28,7 @@ interface PortfolioState {
   factoryEnergy: number
   unlockedEras: string[]
   pourEnergy: (eraId: string, amount: number) => void
+  pourAll: () => void
   totalEnergy: number
   feedbackLog: FeedbackFish[]
   addFeedback: (text: string, author: string) => FeedbackFish
@@ -47,6 +63,10 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
       pourEnergy: (eraId, amount) => {
         setUnlockedEras((prev) => (prev.includes(eraId) ? prev : [...prev, eraId]))
         setFactoryEnergy((prev) => Math.min(TOTAL_ENERGY, prev + amount))
+      },
+      pourAll: () => {
+        setUnlockedEras(timeline.map((era) => era.id))
+        setFactoryEnergy(TOTAL_ENERGY)
       },
       totalEnergy: TOTAL_ENERGY,
       feedbackLog,

@@ -3,6 +3,7 @@ import { usePortfolio } from '../../lib/PortfolioContext'
 import { useTheme } from '../../lib/ThemeContext'
 import { useLanguage } from '../../i18n/LanguageContext'
 import type { DictionaryKey } from '../../i18n/dictionary'
+import { useReiVoice } from '../../lib/rei/useReiVoice'
 
 function pad(n: number) {
   return n.toString().padStart(2, '0')
@@ -20,6 +21,7 @@ export default function StatusBar() {
   const { feedCount, depth } = usePortfolio()
   const { theme, toggleTheme } = useTheme()
   const { lang, toggleLang, t } = useLanguage()
+  const { enabled: soundOn, setEnabled: setSoundOn } = useReiVoice()
   const [now, setNow] = useState(new Date())
 
   useEffect(() => {
@@ -52,6 +54,14 @@ export default function StatusBar() {
         {t('depth')}: <span className="text-bioluminescent">{depth}</span> m
       </span>
       <span className="ml-auto hidden min-w-0 truncate text-gray-500 sm:block">{t(messageKey)}</span>
+      <button
+        onClick={() => setSoundOn(!soundOn)}
+        className={`shrink-0 rounded-sm border px-2 py-1 text-[10px] font-semibold hover:border-gold/60 ${soundOn ? 'border-gold/60 text-gold' : 'border-rig-border text-gray-400'}`}
+        title={t('soundToggleTitle')}
+        aria-pressed={soundOn}
+      >
+        {soundOn ? '🔊' : '🔇'}
+      </button>
       <button
         onClick={toggleLang}
         className="shrink-0 rounded-sm border border-rig-border px-2 py-1 text-[10px] font-semibold text-gray-300 hover:border-gold/60"

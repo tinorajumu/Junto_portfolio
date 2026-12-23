@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { fallbackResponses, mascotRules } from '../../data/mascotRules'
-import { getVoiceUrl } from '../../lib/voice'
+import { reiVoice } from '../../lib/rei/voice'
 import { useLanguage } from '../../i18n/LanguageContext'
-import type { Expression } from '../../lib/types'
+import type { Bi, Expression } from '../../lib/types'
 
-const INTRO_TEXT = {
-  ja: 'こんにちは！AIコンパニオンの白河零です。何か話しかけてみてください。',
-  en: "Hi! I'm Shirakawa Rei, your AI companion. Try saying something to me.",
-}
+const INTRO_VOICE = 'hello1'
 
 const EXPRESSION_FACE: Record<Expression, string> = {
   happy: '(＾▽＾)',
@@ -18,12 +15,27 @@ const EXPRESSION_FACE: Record<Expression, string> = {
   neutral: '(・_・)',
 }
 
+// 短い英字のキーワード（hi / ai / rei など）は、単語として現れたときだけ一致にする（"this" の hi に反応しないように）。
+function keywordMatches(normalized: string, keyword: string) {
+  const kw = keyword.toLowerCase()
+  if (/^[a-z0-9]{1,3}$/.test(kw)) return new RegExp(`(^|[^a-z0-9])${kw}($|[^a-z0-9])`).test(normalized)
+  return normalized.includes(kw)
+}
+
 function matchRule(input: string) {
   const normalized = input.toLowerCase()
   for (const rule of mascotRules) {
-    if (rule.keywords.some((kw) => normalized.includes(kw.toLowerCase()))) return rule
+    if (rule.keywords.some((kw) => keywordMatches(normalized, kw))) return rule
   }
   return null
+}
+
+/** 録音の台詞（画面に出す文）と、文字だけで添える案内をつなげる */
+function composeMessage(voiceId: string, guide: Bi | undefined, lang: 'ja' | 'en') {
+  const line = reiVoice.get(voiceId)
+  const spoken = line ? (lang === 'ja' ? line.ja : line.en) : ''
+  const written = guide ? guide[lang] : ''
+  return [spoken, written].filter(Boolean).join('\n')
 }
 
 // ブラウザ標準 Web Speech API。未対応ブラウザでは音声機能を静かに無効化する。
@@ -42,42 +54,21 @@ export default function ConciergeMascot() {
   const { lang, t } = useLanguage()
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
-  const [message, setMessage] = useState(INTRO_TEXT[lang])
+  const [message, setMessage] = useState(() => composeMessage(INTRO_VOICE, undefined, lang))
   const [expression, setExpression] = useState<Expression>('happy')
   const [listening, setListening] = useState(false)
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
   const hasGreetedRef = useRef(false)
-  const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window
 
-  // 生成済みの音声ファイル（src/assets/voice/<id>.*）があればそれを再生し、
-  // 無ければブラウザの音声合成（Web Speech API）にフォールバックする。
-  const speak = (id: string, text: string) => {
-    const voiceUrl = getVoiceUrl(id)
-    if (voiceUrl) {
-      audioRef.current?.pause()
-      const audio = new Audio(voiceUrl)
-      audioRef.current = audio
-      audio.play().catch(() => {})
-      return
-    }
-    if (speechSupported) {
-      const utter = new SpeechSynthesisUtterance(text)
-      utter.lang = lang === 'ja' ? 'ja-JP' : 'en-US'
-      utter.rate = 1.05
-      window.speechSynthesis.cancel()
-      window.speechSynthesis.speak(utter)
-    }
-  }
-
+  // 声は、あらかじめ作っておいた零の録音だけを使う（その場で生成はしない。ブラウザの読み上げも使わない）。
   const respond = (userText: string) => {
     const rule = matchRule(userText)
     const fallback = fallbackResponses[Math.floor(Math.random() * fallbackResponses.length)]
-    const id = rule?.id ?? fallback.id
-    const response = rule ? (lang === 'ja' ? rule.response : rule.responseEn) : lang === 'ja' ? fallback.text : fallback.textEn
+    const voiceId = rule?.voice ?? fallback.voice
+    const guide = rule ? rule.guide : fallback.guide
     setExpression(rule?.expression ?? 'neutral')
-    setMessage(response)
-    speak(id, response)
+    setMessage(composeMessage(voiceId, guide, lang))
+    void reiVoice.say(voiceId)
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -91,7 +82,8 @@ export default function ConciergeMascot() {
     setOpen((v) => !v)
     if (!hasGreetedRef.current) {
       hasGreetedRef.current = true
-      speak('intro', INTRO_TEXT[lang])
+      setMessage(composeMessage(INTRO_VOICE, undefined, lang))
+      void reiVoice.say(INTRO_VOICE)
     }
   }
 
@@ -124,10 +116,9 @@ export default function ConciergeMascot() {
   useEffect(() => {
     return () => {
       recognitionRef.current?.stop()
-      audioRef.current?.pause()
-      if (speechSupported) window.speechSynthesis.cancel()
+      reiVoice.stop()
     }
-  }, [speechSupported])
+  }, [])
 
   return (
     <div className="fixed bottom-3 right-3 z-40 flex flex-col items-end gap-2 sm:bottom-4 sm:right-4">
@@ -141,7 +132,7 @@ export default function ConciergeMascot() {
           </div>
           <div className="mb-2 flex items-start gap-2">
             <span className="text-2xl leading-none">{EXPRESSION_FACE[expression]}</span>
-            <p className="rounded-md bg-rig-panelSoft px-2 py-1.5 text-xs text-gray-200">{message}</p>
+            <p className="whitespace-pre-line rounded-md bg-rig-panelSoft px-2 py-1.5 text-xs text-gray-200">{message}</p>
           </div>
           <form onSubmit={handleSubmit} className="flex gap-1">
             <input
@@ -167,6 +158,7 @@ export default function ConciergeMascot() {
               {t('companionSend')}
             </button>
           </form>
+          <p className="mt-2 text-[10px] leading-snug text-gray-500">{t('companionVoiceNote')}</p>
         </div>
       )}
       <button

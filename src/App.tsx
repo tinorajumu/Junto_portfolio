@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { PortfolioProvider, usePortfolio } from './lib/PortfolioContext'
 import { ThemeProvider } from './lib/ThemeContext'
 import { LanguageProvider } from './i18n/LanguageContext'
@@ -7,10 +7,15 @@ import SceneSwitcher from './components/layout/SceneSwitcher'
 import SceneStage from './components/layout/SceneStage'
 import ProfileScene from './components/scenes/ProfileScene'
 import TimelineScene from './components/scenes/TimelineScene'
-import FactoryScene from './components/scenes/FactoryScene'
+import AbroadScene from './components/scenes/AbroadScene'
+import ContactScene from './components/scenes/ContactScene'
+import DskrEasterEgg from './components/easter/DskrEasterEgg'
 import LiveChatPanel from './components/feedback/LiveChatPanel'
 import ConciergeMascot from './components/mascot/ConciergeMascot'
 import DeepSeaSection from './components/deepsea/DeepSeaSection'
+
+// 3D(three.js・VRM・FBX)は重いので、Factoryを開くまで読み込まない。
+const FactoryScene = lazy(() => import('./components/scenes/FactoryScene'))
 
 function AppShell() {
   const { setDepth } = usePortfolio()
@@ -27,7 +32,13 @@ function AppShell() {
               scenes={{
                 profile: <ProfileScene />,
                 timeline: <TimelineScene />,
-                factory: <FactoryScene />,
+                factory: (
+                  <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-gray-500">Loading 3D…</div>}>
+                    <FactoryScene />
+                  </Suspense>
+                ),
+                abroad: <AbroadScene />,
+                contact: <ContactScene />,
               }}
             />
           </div>
@@ -37,6 +48,7 @@ function AppShell() {
       </div>
       {chatCollapsed && <LiveChatPanel collapsed onToggle={() => setChatCollapsed(false)} />}
       <ConciergeMascot />
+      <DskrEasterEgg />
     </div>
   )
 }

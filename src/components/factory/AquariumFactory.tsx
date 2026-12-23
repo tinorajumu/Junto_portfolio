@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { VRM } from '@pixiv/three-vrm'
-import { findBoneByName, loadFBX, loadVRM } from '../../lib/three/loaders'
+import { findBoneByName, loadFBX, loadGLB, loadVRM } from '../../lib/three/loaders'
+import { ReiPerformer } from '../../lib/rei/performer'
+import { useReiVoice } from '../../lib/rei/useReiVoice'
 import { stripRootMotion } from '../../lib/three/motion'
 import { animateDojoSchool, createDojoSchool, type DojoFish } from '../../lib/three/dojo'
 import { usePortfolio } from '../../lib/PortfolioContext'
@@ -16,7 +18,8 @@ const MOTION_FILES: Record<MotionName, string> = {
   run: `${BASE}models/motion/run.fbx`,
   jump: `${BASE}models/motion/jump.fbx`,
 }
-const BODY_URL = `${BASE}models/body.fbx`
+// 素体は tools/slim_body.py で、テクスチャを縮めた body.glb にしてある（元のFBXは約18.6MB → 約2.7MB）。
+const BODY_URL = `${BASE}models/body.glb`
 const MASK_URL = `${BASE}models/mask.vrm`
 
 // AIVtuberプロジェクト(animator.js)と同じ方式: マスクはFBXの骨に直接ぶら下げず、
@@ -44,7 +47,9 @@ interface Scene3D {
   waterMesh: THREE.Mesh
   waterBasePositions: Float32Array
   pointLight: THREE.PointLight
+  performer: ReiPerformer | null
   clock: THREE.Clock
+  tick: number
   scatterUntil: number
   buildStart: number
   built: boolean
@@ -59,8 +64,10 @@ export default function AquariumFactory() {
   const [motion, setMotionState] = useState<MotionName>('idle')
   const [expression, setExpressionState] = useState<Expression>('neutral')
 
-  const { feedCount, jumpSignal, thanksSignal, triggerJump, factoryEnergy, totalEnergy } = usePortfolio()
+  const expressionRef = useRef<Expression>('neutral')
+  const { feedCount, jumpSignal, thanksSignal, triggerJump, factoryEnergy, totalEnergy, pourAll } = usePortfolio()
   const { t } = useLanguage()
+  const { enabled: soundOn, setEnabled: setSoundOn } = useReiVoice()
   const built = factoryEnergy >= totalEnergy
 
   // --- 初期化: レンダラー/シーン/モデルの読み込み（マウント時に一度だけ） ---
@@ -75,9 +82,9 @@ export default function AquariumFactory() {
     const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100)
     camera.position.set(0, 1.5, 4.2)
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-    renderer.shadowMap.enabled = true
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
+    // 軽くするために、描画の細かさは1.5倍まで・影は使わない。
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
     container.appendChild(renderer.domElement)
 
     const controls = new OrbitControls(camera, renderer.domElement)
@@ -91,7 +98,6 @@ export default function AquariumFactory() {
     scene.add(new THREE.HemisphereLight(0x8fd6e8, 0x03121a, 0.9))
     const dirLight = new THREE.DirectionalLight(0xffffff, 1.1)
     dirLight.position.set(2, 4, 2)
-    dirLight.castShadow = true
     scene.add(dirLight)
     // 水草ライトアップ用の光源。頭の高さに近いと顔を下から強く照らして
     // 白飛びしてしまうため、足元の水槽付近に低く配置する。
@@ -102,21 +108,20 @@ export default function AquariumFactory() {
     // 水槽カプセル（ガラス）
     const capsule = new THREE.Mesh(
       new THREE.CylinderGeometry(1.6, 1.6, 2.6, 32, 1, true),
-      new THREE.MeshPhysicalMaterial({
+      // transmission(屈折)は重いので使わず、ふつうの半透明にしている。
+      new THREE.MeshBasicMaterial({
         color: 0x5df2d6,
         transparent: true,
-        opacity: 0.08,
-        roughness: 0.1,
-        metalness: 0,
+        opacity: 0.07,
         side: THREE.DoubleSide,
-        transmission: 0.9,
+        depthWrite: false,
       }),
     )
     capsule.position.y = 1.3
     scene.add(capsule)
 
     // 水面（アニメーションする水槽の底）
-    const waterGeo = new THREE.PlaneGeometry(3, 3, 48, 48)
+    const waterGeo = new THREE.PlaneGeometry(3, 3, 24, 24)
     waterGeo.rotateX(-Math.PI / 2)
     const waterMesh = new THREE.Mesh(
       waterGeo,
@@ -180,17 +185,21 @@ export default function AquariumFactory() {
       waterMesh,
       waterBasePositions,
       pointLight,
+      performer: null,
       clock: new THREE.Clock(),
+      tick: 0,
       scatterUntil: 0,
       buildStart: 0,
       built: false,
       frameId: 0,
     }
     sceneRef.current = state
+    if (import.meta.env.DEV) (window as unknown as { __pf: Scene3D }).__pf = state
 
     const resize = () => {
       const w = container.clientWidth
       const h = container.clientHeight
+      if (w === 0 || h === 0) return
       camera.aspect = w / h
       camera.updateProjectionMatrix()
       renderer.setSize(w, h)
@@ -202,11 +211,12 @@ export default function AquariumFactory() {
     const maskTargetPos = new THREE.Vector3()
     const maskTargetQuat = new THREE.Quaternion()
 
-    const animate = () => {
-      state.frameId = requestAnimationFrame(animate)
-      const delta = state.clock.getDelta()
+    const render = () => {
+      const delta = Math.min(state.clock.getDelta(), 0.1)
       const t = state.clock.getElapsedTime()
+      state.tick++
       state.mixer?.update(delta)
+      if (state.built) state.performer?.update()
       state.vrm?.update(delta)
 
       // AIVtuber方式: FBXの頭ボーンのワールド座標にVRMお面シーンを毎フレーム追従させる
@@ -227,6 +237,16 @@ export default function AquariumFactory() {
       const scattering = performance.now() < state.scatterUntil
       animateDojoSchool(state.dojo, t, scattering)
 
+      // 謎の生命体（エサ50匹で出る）をゆっくり泳がせる
+      if (state.creaturesGroup.visible) {
+        const n = state.creaturesGroup.children.length
+        state.creaturesGroup.children.forEach((mesh, i) => {
+          const angle = t * 0.5 + (i * Math.PI * 2) / n
+          mesh.position.set(Math.cos(angle) * 0.9, 1.6 + Math.sin(t + i) * 0.1, Math.sin(angle) * 0.9)
+          mesh.rotation.y += 0.02
+        })
+      }
+
       const pos = waterMesh.geometry.attributes.position
       for (let i = 0; i < pos.count; i++) {
         const bx = state.waterBasePositions[i * 3]
@@ -235,7 +255,7 @@ export default function AquariumFactory() {
         pos.setY(i, y)
       }
       pos.needsUpdate = true
-      waterMesh.geometry.computeVertexNormals()
+      if (state.tick % 3 === 0) waterMesh.geometry.computeVertexNormals()
 
       if (state.body) {
         if (state.buildStart > 0) {
@@ -249,13 +269,39 @@ export default function AquariumFactory() {
       controls.update()
       renderer.render(scene, camera)
     }
-    animate()
+
+    // 画面に見えているときだけ描画する（別のシーンを見ている間・別タブの間はGPUを使わない）。
+    let onScreen = false
+    const loop = () => {
+      if (!onScreen || document.hidden) {
+        state.frameId = 0
+        return
+      }
+      state.frameId = requestAnimationFrame(loop)
+      render()
+    }
+    const wake = () => {
+      if (state.frameId === 0 && onScreen && !document.hidden) {
+        state.clock.getDelta() // 止まっていた間の時間は捨てる
+        resize()
+        state.frameId = requestAnimationFrame(loop)
+      }
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        onScreen = entries[0]?.isIntersecting ?? false
+        wake()
+      },
+      { threshold: 0.01 },
+    )
+    io.observe(container)
+    document.addEventListener('visibilitychange', wake)
 
     // --- モデル読み込み ---
     ;(async () => {
       try {
         const [body, idleClip, walkClip, runClip, jumpClip, vrm] = await Promise.all([
-          loadFBX(BODY_URL),
+          loadGLB(BODY_URL),
           loadFBX(MOTION_FILES.idle),
           loadFBX(MOTION_FILES.walk),
           loadFBX(MOTION_FILES.run),
@@ -268,8 +314,15 @@ export default function AquariumFactory() {
         body.traverse((c) => {
           const mesh = c as THREE.SkinnedMesh
           if (mesh.isMesh) {
-            mesh.castShadow = true
-            mesh.receiveShadow = true
+            mesh.frustumCulled = false // スキンメッシュは動くと範囲外判定でちらつくことがある
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+            mats.forEach((mat) => {
+              const m = mat as THREE.MeshStandardMaterial
+              if (m.isMeshStandardMaterial) {
+                m.roughness = 0.75
+                m.metalness = 0
+              }
+            })
           }
         })
         scene.add(body)
@@ -314,6 +367,15 @@ export default function AquariumFactory() {
             } else if (name.includes('_SKIN') && (mat as THREE.MeshStandardMaterial).color) {
               ;(mat as THREE.MeshStandardMaterial).color.setHex(0xf0dcc8)
             }
+            // 目・まゆ・まつ毛・ハイライトは「半透明(BLEND)」の素材で、重ねて描くと
+            // ここでは描かれず、のっぺらぼうになっていた。切り抜き(カットアウト)に変えて必ず描く。
+            const m = mat as THREE.Material
+            if (m && m.transparent) {
+              m.transparent = false
+              m.alphaTest = 0.5
+              m.depthWrite = true
+              m.needsUpdate = true
+            }
           })
         })
         scene.add(vrm.scene)
@@ -324,6 +386,15 @@ export default function AquariumFactory() {
         state.vrm = vrm
         state.headBone = headBone
         state.maskHeadOffset = maskHeadOffset
+        // 零の動きエンジンで作った動きを、ランダムに（声と字幕つきで）披露する
+        state.performer = new ReiPerformer({
+          mixer,
+          body,
+          idle: actions.idle,
+          getVrm: () => state.vrm,
+          getBaseExpression: () => expressionRef.current,
+          lang: () => 'ja',
+        })
 
         setLoading(false)
       } catch (err) {
@@ -335,6 +406,9 @@ export default function AquariumFactory() {
     return () => {
       disposed = true
       cancelAnimationFrame(state.frameId)
+      state.performer?.dispose()
+      io.disconnect()
+      document.removeEventListener('visibilitychange', wake)
       ro.disconnect()
       controls.dispose()
       renderer.dispose()
@@ -368,6 +442,8 @@ export default function AquariumFactory() {
     if (!state) return
     const nextAction = state.actions[motion]
     if (!nextAction) return
+    // WALK/RUN/JUMPを自分で操作している間は、零はランダムに動かない
+    state.performer?.setPaused(motion !== 'idle')
     Object.entries(state.actions).forEach(([name, action]) => {
       if (name !== motion) action?.fadeOut(0.25)
     })
@@ -378,6 +454,7 @@ export default function AquariumFactory() {
   useEffect(() => {
     const state = sceneRef.current
     const manager = state?.vrm?.expressionManager
+    expressionRef.current = expression
     if (!manager) return
     EXPRESSION_PRESETS.forEach((preset) => manager.setValue(preset, preset === expression ? 1 : 0))
   }, [expression, loading])
@@ -386,6 +463,7 @@ export default function AquariumFactory() {
   useEffect(() => {
     const state = sceneRef.current
     if (!state || jumpSignal === 0 || !built) return
+    state.performer?.interrupt()
     const jumpAction = state.actions.jump
     const returnTo = state.actions[motion] ?? state.actions.idle
     if (jumpAction) {
@@ -435,23 +513,16 @@ export default function AquariumFactory() {
     state.creaturesGroup.visible = feedCount >= 50
   }, [feedCount, loading])
 
-  // 謎の生命体をゆっくり泳がせる
+  // DSKRのイースターエッグ: 零が喜びの動きをする（声と字幕はエッグ側が出す）
   useEffect(() => {
-    const state = sceneRef.current
-    if (!state) return
-    let raf = 0
-    const tick = () => {
-      const t = performance.now() / 1000
-      state.creaturesGroup.children.forEach((mesh, i) => {
-        const angle = t * 0.5 + (i * Math.PI * 2) / state.creaturesGroup.children.length
-        mesh.position.set(Math.cos(angle) * 0.9, 1.6 + Math.sin(t + i) * 0.1, Math.sin(angle) * 0.9)
-        mesh.rotation.y += 0.02
-      })
-      raf = requestAnimationFrame(tick)
+    const onEgg = (e: Event) => {
+      const on = (e as CustomEvent<{ on: boolean }>).detail?.on
+      const state = sceneRef.current
+      if (on && state?.built) state.performer?.gesture('banzai')
     }
-    tick()
-    return () => cancelAnimationFrame(raf)
-  }, [loading])
+    window.addEventListener('dskr-mode', onEgg)
+    return () => window.removeEventListener('dskr-mode', onEgg)
+  }, [])
 
   return (
     <div className="relative h-full w-full">
@@ -468,9 +539,23 @@ export default function AquariumFactory() {
         </div>
       )}
       {!loading && !error && !built && (
-        <div className="absolute left-1/2 top-4 -translate-x-1/2 rounded-sm border border-gold/50 bg-rig-panel/90 px-3 py-1.5 text-xs text-gold">
-          {t('energyMissing')}
+        <div className="absolute left-1/2 top-14 flex -translate-x-1/2 flex-col items-center gap-2">
+          <div className="rounded-sm border border-gold/50 bg-rig-panel/90 px-3 py-1.5 text-xs text-gold">{t('energyMissing')}</div>
+          <button onClick={pourAll} className="rounded-sm bg-gold px-3 py-1.5 text-xs font-semibold text-black hover:bg-gold/80">
+            {t('pourAll')}
+          </button>
         </div>
+      )}
+      {!loading && !error && (
+        <button
+          onClick={() => setSoundOn(!soundOn)}
+          title={t('soundToggleTitle')}
+          className={`rig-panel absolute right-3 top-3 z-10 rounded-sm border px-2.5 py-1.5 text-[11px] font-semibold tracking-wider ${
+            soundOn ? 'border-gold text-gold' : 'border-rig-border text-gray-400'
+          }`}
+        >
+          {soundOn ? '🔊' : '🔇'} {soundOn ? t('soundOn') : t('soundOff')}
+        </button>
       )}
 
       {!loading && !error && (
